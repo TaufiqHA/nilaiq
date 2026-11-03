@@ -7,9 +7,11 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
-class MidtransNotificationTest extends TestCase
+class DokuNotificationTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -17,13 +19,16 @@ class MidtransNotificationTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.midtrans.server_key' => 'SB-Mid-server-test']);
+        config([
+            'services.doku.client_id' => 'MCH-0001-test',
+            'services.doku.secret_key' => 'SK-test',
+        ]);
     }
 
     /**
-     * Test a valid settlement notification activates the subscription.
+     * Test a valid SUCCESS notification activates the subscription.
      */
-    public function test_valid_settlement_activates_subscription(): void
+    public function test_valid_success_notification_activates_subscription(): void
     {
         $plan = Plan::factory()->create();
         /** @var User $user */
@@ -35,7 +40,7 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order))
+        $this->postNotification($this->payload($order))
             ->assertOk()
             ->assertJson(['ok' => true]);
 
@@ -43,6 +48,8 @@ class MidtransNotificationTest extends TestCase
         $this->assertSame(Order::STATUS_SETTLEMENT, $order->status);
         $this->assertNotNull($order->paid_at);
         $this->assertNotNull($order->subscription_id);
+        $this->assertSame('VIRTUAL_ACCOUNT_BCA', $order->payment_type);
+        $this->assertSame('req-'.$order->id, $order->transaction_id);
 
         $subscription = $user->fresh()->currentSubscription();
 
@@ -71,10 +78,10 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order))->assertOk();
+        $this->postNotification($this->payload($order))->assertOk();
         $endsAt = $user->fresh()->currentSubscription()->ends_at->copy();
 
-        $this->postJson('/midtrans/notification', $this->payload($order))->assertOk();
+        $this->postNotification($this->payload($order))->assertOk();
 
         $this->assertSame(1, Subscription::query()->where('user_id', $user->id)->count());
         $this->assertTrue($user->fresh()->currentSubscription()->ends_at->equalTo($endsAt));
@@ -94,7 +101,7 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order, signature: 'invalid-signature'))
+        $this->postNotification($this->payload($order), signature: 'invalid-signature')
             ->assertStatus(403);
 
         $this->assertSame(Order::STATUS_PENDING, $order->fresh()->status);
@@ -115,7 +122,7 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order, grossAmount: '999.00'))
+        $this->postNotification($this->payload($order, amount: 999))
             ->assertStatus(400);
 
         $this->assertSame(Order::STATUS_PENDING, $order->fresh()->status);
@@ -135,11 +142,32 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order, status: 'expire'))
+        $this->postNotification($this->payload($order, status: 'EXPIRED'))
             ->assertOk();
 
         $this->assertSame(Order::STATUS_EXPIRE, $order->fresh()->status);
         $this->assertFalse($user->fresh()->hasAppAccess());
+    }
+
+    /**
+     * Test a FAILED attempt leaves the order open for another payment method.
+     */
+    public function test_failed_attempt_does_not_close_the_order(): void
+    {
+        $plan = Plan::factory()->create();
+        /** @var User $user */
+        $user = User::factory()->withoutSubscription()->create();
+        $order = Order::factory()->create([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'gross_amount' => $plan->price,
+        ]);
+
+        $this->postNotification($this->payload($order, status: 'FAILED'))
+            ->assertOk();
+
+        $this->assertSame(Order::STATUS_PENDING, $order->fresh()->status);
+        $this->assertNull($user->fresh()->currentSubscription());
     }
 
     /**
@@ -160,7 +188,7 @@ class MidtransNotificationTest extends TestCase
             'gross_amount' => $plan->price,
         ]);
 
-        $this->postJson('/midtrans/notification', $this->payload($order))->assertOk();
+        $this->postNotification($this->payload($order))->assertOk();
 
         $endsAt = $user->fresh()->currentSubscription()->ends_at;
 
@@ -172,31 +200,81 @@ class MidtransNotificationTest extends TestCase
     }
 
     /**
-     * Build a signed Midtrans notification payload.
+     * Test notifications for unknown invoices are rejected.
+     */
+    public function test_unknown_invoice_is_rejected(): void
+    {
+        $this->postNotification([
+            'order' => [
+                'invoice_number' => 'NQ-UNKNOWN',
+                'amount' => 150000,
+            ],
+            'transaction' => [
+                'status' => 'SUCCESS',
+                'original_request_id' => 'req-unknown',
+            ],
+        ])->assertStatus(404);
+    }
+
+    /**
+     * Send a signed DOKU notification using the exact raw JSON body.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function postNotification(array $payload, ?string $signature = null): TestResponse
+    {
+        $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        $clientId = (string) config('services.doku.client_id');
+        $requestId = (string) Str::uuid();
+        $timestamp = now()->utc()->format('Y-m-d\TH:i:s\Z');
+        $digest = base64_encode(hash('sha256', $body, true));
+        $component = "Client-Id:{$clientId}\n"
+            ."Request-Id:{$requestId}\n"
+            ."Request-Timestamp:{$timestamp}\n"
+            ."Request-Target:/doku/notification\n"
+            ."Digest:{$digest}";
+
+        $signature ??= 'HMACSHA256='.base64_encode(
+            hash_hmac('sha256', $component, (string) config('services.doku.secret_key'), true)
+        );
+
+        return $this->call('POST', '/doku/notification', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_CLIENT_ID' => $clientId,
+            'HTTP_REQUEST_ID' => $requestId,
+            'HTTP_REQUEST_TIMESTAMP' => $timestamp,
+            'HTTP_SIGNATURE' => $signature,
+        ], $body);
+    }
+
+    /**
+     * Build a DOKU notification payload.
      *
      * @return array<string, mixed>
      */
-    private function payload(
-        Order $order,
-        string $status = 'settlement',
-        string $grossAmount = '150000.00',
-        ?string $signature = null,
-    ): array {
-        $payload = [
-            'order_id' => $order->order_id,
-            'status_code' => '200',
-            'gross_amount' => $grossAmount,
-            'transaction_status' => $status,
-            'transaction_id' => 'trx-'.$order->id,
-            'payment_type' => 'bank_transfer',
-            'fraud_status' => 'accept',
+    private function payload(Order $order, string $status = 'SUCCESS', ?int $amount = null): array
+    {
+        return [
+            'service' => [
+                'id' => 'VIRTUAL_ACCOUNT',
+            ],
+            'acquirer' => [
+                'id' => 'BCA',
+            ],
+            'channel' => [
+                'id' => 'VIRTUAL_ACCOUNT_BCA',
+            ],
+            'transaction' => [
+                'status' => $status,
+                'date' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'original_request_id' => 'req-'.$order->id,
+            ],
+            'order' => [
+                'invoice_number' => $order->order_id,
+                'amount' => $amount ?? $order->gross_amount,
+            ],
         ];
-
-        $payload['signature_key'] = $signature ?? hash(
-            'sha512',
-            $payload['order_id'].$payload['status_code'].$payload['gross_amount'].config('services.midtrans.server_key'),
-        );
-
-        return $payload;
     }
 }

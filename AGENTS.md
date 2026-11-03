@@ -5,7 +5,7 @@ Laravel 13 + Blade + Tailwind CSS 4 school grading/report app. All user-facing c
 ## Setup & commands
 
 - `composer setup` — full bootstrap (composer install, `.env`, key, migrate, npm install, `npm run build`). Requires PHP 8.3+.
-- `composer dev` — runs `artisan serve`, `queue:listen`, and Vite together. Queued work (backups, subscriptions, Midtrans sync) needs that worker.
+- `composer dev` — runs `artisan serve`, `queue:listen`, and Vite together. Queued work (backups, subscriptions, DOKU sync) needs that worker.
 - Tests: `php artisan test --compact path/to/Test.php` or `--filter=name`; full suite `composer test` (clears config first). PHPUnit uses in-memory SQLite per `phpunit.xml`.
 - Format modified PHP: `vendor/bin/pint --dirty --format agent`.
 - Frontend: Tailwind v4 CSS-first config lives in `resources/css/app.css` (`@theme`, dark via `.dark`); there is no `tailwind.config.js`. Run `npm run build` if the UI does not reflect changes.
@@ -23,7 +23,7 @@ Laravel 13 + Blade + Tailwind CSS 4 school grading/report app. All user-facing c
 - Offline sync: meeting/score endpoints accept `client_uuid` and upsert on it (`updateOrCreate`). Keep writes idempotent when editing them.
 - Settings are per-user (`settings.user_id`), not global; legacy rows are consolidated by `LegacySettingsConsolidator`. Do not reintroduce global settings.
 - Naming: harian/PTS/PAS map to daily-test/midterm/final in code. Role views live in `resources/views/auth/` (mapel), `auth/waliKelas/`, `auth/admin/`, with layouts `main`, `waliKelas`, `admin`.
-- Integrations: Gemini OCR uses `services.gemini.key` (tests fake `Http`), Midtrans checkout/webhook is reconciled by `orders:sync-pending`, Telegram bot uses a rule-based parser. Scheduled tasks are in `routes/console.php`. Reusable domain logic lives in `app/Services`; check it before duplicating controller logic.
+- Integrations: Gemini OCR uses `services.gemini.key` (tests fake `Http`), DOKU Checkout/webhook is reconciled by `orders:sync-pending`, Telegram bot uses a rule-based parser. Scheduled tasks are in `routes/console.php`. Reusable domain logic lives in `app/Services`; check it before duplicating controller logic.
 
 <laravel-boost-guidelines>
 === foundation rules ===

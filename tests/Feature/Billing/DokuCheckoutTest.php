@@ -11,7 +11,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
-class CheckoutTest extends TestCase
+class DokuCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -20,9 +20,10 @@ class CheckoutTest extends TestCase
         parent::setUp();
 
         config([
-            'services.midtrans.server_key' => 'SB-Mid-server-test',
-            'services.midtrans.client_key' => 'SB-Mid-client-test',
-            'services.midtrans.is_production' => false,
+            'services.doku.client_id' => 'MCH-0001-test',
+            'services.doku.secret_key' => 'SK-test',
+            'services.doku.is_production' => false,
+            'services.doku.payment_due_date' => 1440,
         ]);
     }
 
@@ -63,7 +64,7 @@ class CheckoutTest extends TestCase
             ->assertOk()
             ->assertDontSee('Perpanjang 1 Tahun')
             ->assertDontSee('Perpanjangan belum dibuka')
-            ->assertDontSee('Pembayaran diproses aman oleh Midtrans');
+            ->assertDontSee('Pembayaran diproses aman oleh DOKU');
     }
 
     /**
@@ -123,10 +124,7 @@ class CheckoutTest extends TestCase
         ]);
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'renewal-token',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/renewal-token',
-            ], 201),
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response($this->paymentResponse('renewal-token')),
         ]);
 
         $this->actingAs($user)
@@ -155,17 +153,15 @@ class CheckoutTest extends TestCase
     }
 
     /**
-     * Test checkout creates a pending order and returns the Snap redirect.
+     * Test checkout creates a pending order and redirects to DOKU.
      */
-    public function test_checkout_creates_order_and_redirects_to_midtrans(): void
+    public function test_checkout_creates_order_and_redirects_to_doku(): void
     {
         $plan = Plan::factory()->create();
+        $redirectUrl = 'https://sandbox.doku.com/checkout/v1/payment/snap-token-123';
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'snap-token-123',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123',
-            ], 201),
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response($this->paymentResponse('snap-token-123', $redirectUrl)),
         ]);
 
         /** @var User $user */
@@ -173,7 +169,7 @@ class CheckoutTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('billing.checkout'))
-            ->assertRedirect('https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123');
+            ->assertRedirect($redirectUrl);
 
         $order = Order::query()->firstOrFail();
 
@@ -181,14 +177,33 @@ class CheckoutTest extends TestCase
         $this->assertSame($plan->id, $order->plan_id);
         $this->assertSame($plan->price, $order->gross_amount);
         $this->assertSame(Order::STATUS_PENDING, $order->status);
-        $this->assertSame('snap-token-123', $order->snap_token);
+        $this->assertMatchesRegularExpression('/^[A-Z0-9]{1,30}$/', $order->order_id);
+        $this->assertSame('snap-token-123', $order->payment_token);
+        $this->assertSame($redirectUrl, $order->payment_url);
         $this->assertNotNull($order->expires_at);
 
-        Http::assertSent(function (Request $request): bool {
-            return $request->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions'
-                && $request['transaction_details']['gross_amount'] === 150000
-                && $request['item_details'][0]['price'] === 150000
-                && $request->hasHeader('Authorization');
+        Http::assertSent(function (Request $request) use ($plan, $order): bool {
+            $data = $request->data();
+            $timestamp = $request->header('Request-Timestamp')[0];
+            $requestId = $request->header('Request-Id')[0];
+            $digest = base64_encode(hash('sha256', $request->body(), true));
+            $component = "Client-Id:MCH-0001-test\n"
+                ."Request-Id:{$requestId}\n"
+                ."Request-Timestamp:{$timestamp}\n"
+                ."Request-Target:/checkout/v1/payment\n"
+                ."Digest:{$digest}";
+
+            return $request->url() === 'https://api-sandbox.doku.com/checkout/v1/payment'
+                && $request->hasHeader('Client-Id', 'MCH-0001-test')
+                && $request->hasHeader('Request-Id')
+                && $request->hasHeader('Request-Timestamp')
+                && $request->header('Signature')[0] === 'HMACSHA256='.base64_encode(
+                    hash_hmac('sha256', $component, 'SK-test', true)
+                )
+                && $data['order']['invoice_number'] === $order->order_id
+                && $data['order']['amount'] === $plan->price
+                && $data['payment']['payment_due_date'] === 1440
+                && $data['customer']['email'] === $order->user->email;
         });
     }
 
@@ -200,10 +215,7 @@ class CheckoutTest extends TestCase
         Plan::factory()->create();
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'snap-token-123',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123',
-            ], 201),
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response($this->paymentResponse('snap-token-123')),
         ]);
 
         /** @var User $user */
@@ -217,17 +229,15 @@ class CheckoutTest extends TestCase
     }
 
     /**
-     * Test checkout returns JSON with the Snap token when requested.
+     * Test checkout returns JSON with the payment URL when requested.
      */
     public function test_checkout_returns_json_for_ajax_requests(): void
     {
         Plan::factory()->create();
+        $redirectUrl = 'https://sandbox.doku.com/checkout/v1/payment/snap-token-ajax';
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'snap-token-ajax',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-ajax',
-            ], 201),
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response($this->paymentResponse('snap-token-ajax', $redirectUrl)),
         ]);
 
         /** @var User $user */
@@ -238,20 +248,20 @@ class CheckoutTest extends TestCase
             ->assertOk()
             ->assertJson([
                 'token' => 'snap-token-ajax',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-ajax',
+                'redirect_url' => $redirectUrl,
             ]);
     }
 
     /**
-     * Test a Midtrans failure is reported and the order is marked failed.
+     * Test a DOKU failure is reported and the order is marked failed.
      */
-    public function test_checkout_handles_midtrans_failure(): void
+    public function test_checkout_handles_doku_failure(): void
     {
         Plan::factory()->create();
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'status_message' => 'Internal error',
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response([
+                'message' => ['Internal error'],
             ], 500),
         ]);
 
@@ -267,12 +277,12 @@ class CheckoutTest extends TestCase
     }
 
     /**
-     * Test checkout refuses to run without Midtrans credentials.
+     * Test checkout refuses to run without DOKU credentials.
      */
-    public function test_checkout_requires_midtrans_configuration(): void
+    public function test_checkout_requires_doku_configuration(): void
     {
         Plan::factory()->create();
-        config(['services.midtrans.server_key' => '']);
+        config(['services.doku.client_id' => '']);
 
         /** @var User $user */
         $user = User::factory()->withoutSubscription()->create();
@@ -283,5 +293,24 @@ class CheckoutTest extends TestCase
             ->assertJsonPath('message', 'Pembayaran belum dikonfigurasi. Silakan hubungi admin.');
 
         $this->assertSame(0, Order::query()->count());
+    }
+
+    /**
+     * Build a successful DOKU Checkout response.
+     *
+     * @return array<string, mixed>
+     */
+    private function paymentResponse(string $token, ?string $url = null): array
+    {
+        return [
+            'message' => ['SUCCESS'],
+            'response' => [
+                'payment' => [
+                    'token_id' => $token,
+                    'url' => $url ?? 'https://sandbox.doku.com/checkout/v1/payment/'.$token,
+                    'expired_date' => now('Asia/Jakarta')->addDay()->format('YmdHis'),
+                ],
+            ],
+        ];
     }
 }

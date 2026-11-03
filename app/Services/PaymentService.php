@@ -11,7 +11,7 @@ class PaymentService
     public function __construct(private SubscriptionService $subscriptions) {}
 
     /**
-     * Apply a Midtrans status payload to an order idempotently.
+     * Apply a DOKU status payload to an order idempotently.
      *
      * Repeated or out-of-order notifications must never grant access twice
      * or downgrade an order that has already been paid.
@@ -20,42 +20,54 @@ class PaymentService
      */
     public function apply(Order $order, array $payload): Order
     {
+        $payload = $this->unwrap($payload);
+
         return DB::transaction(function () use ($order, $payload): Order {
             /** @var Order $locked */
             $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
 
             $wasPaid = $locked->isPaid();
-            $midtransStatus = strtolower((string) ($payload['transaction_status'] ?? ''));
-            $fraudStatus = strtolower((string) ($payload['fraud_status'] ?? ''));
-            $isPaid = $this->isPaidStatus($midtransStatus, $fraudStatus);
+            $dokuStatus = $this->resolveStatus($payload);
+
+            if ($dokuStatus === 'FAILED') {
+                // DOKU Checkout lets customers retry another payment method,
+                // so a failed attempt must not close the order.
+                Log::info('DOKU reported a failed payment attempt; order left unchanged.', [
+                    'order_id' => $locked->order_id,
+                ]);
+
+                return $locked->refresh();
+            }
 
             $attributes = [
-                'payment_type' => $payload['payment_type'] ?? $locked->payment_type,
-                'transaction_id' => $payload['transaction_id'] ?? $locked->transaction_id,
-                'fraud_status' => $fraudStatus !== '' ? $fraudStatus : $locked->fraud_status,
+                'payment_type' => data_get($payload, 'channel.id')
+                    ?? data_get($payload, 'service.id')
+                    ?? $locked->payment_type,
+                'transaction_id' => data_get($payload, 'transaction.original_request_id')
+                    ?? $locked->transaction_id,
                 'raw_payload' => $payload,
             ];
 
-            if (! $wasPaid) {
-                $attributes['status'] = $this->mapStatus($midtransStatus, $fraudStatus);
+            $mappedStatus = $this->mapStatus($dokuStatus);
+
+            if (! $wasPaid && $mappedStatus !== null) {
+                $attributes['status'] = $mappedStatus;
             }
 
-            if ($isPaid && ! $wasPaid) {
-                $attributes['status'] = $midtransStatus === Order::STATUS_CAPTURE
-                    ? Order::STATUS_CAPTURE
-                    : Order::STATUS_SETTLEMENT;
+            if ($this->isPaidStatus($dokuStatus) && ! $wasPaid) {
+                $attributes['status'] = Order::STATUS_SETTLEMENT;
                 $attributes['paid_at'] = now();
             }
 
             $locked->update($attributes);
 
-            if ($isPaid && ! $wasPaid) {
+            if ($this->isPaidStatus($dokuStatus) && ! $wasPaid) {
                 $subscription = $this->subscriptions->activate($locked->user, $locked->plan);
                 $locked->update(['subscription_id' => $subscription->id]);
             }
 
-            if (! $isPaid && $midtransStatus !== '' && ! $wasPaid) {
-                Log::info('Midtrans order status updated.', [
+            if (! $this->isPaidStatus($dokuStatus) && $dokuStatus !== '' && ! $wasPaid) {
+                Log::info('DOKU order status updated.', [
                     'order_id' => $locked->order_id,
                     'status' => $attributes['status'] ?? $locked->status,
                 ]);
@@ -66,33 +78,60 @@ class PaymentService
     }
 
     /**
-     * Determine whether a Midtrans status means the order is paid.
+     * Unwrap the response envelope used by some DOKU endpoints.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
      */
-    private function isPaidStatus(string $status, string $fraudStatus): bool
+    private function unwrap(array $payload): array
     {
-        if ($status === Order::STATUS_SETTLEMENT) {
-            return true;
-        }
+        $response = $payload['response'] ?? null;
 
-        return $status === Order::STATUS_CAPTURE && $fraudStatus === 'accept';
+        return is_array($response) ? $response : $payload;
     }
 
     /**
-     * Map a Midtrans transaction status to the local order status.
+     * Resolve a DOKU transaction status from a notification or status response.
+     *
+     * @param  array<string, mixed>  $payload
      */
-    private function mapStatus(string $status, string $fraudStatus): string
+    private function resolveStatus(array $payload): string
+    {
+        $transactionStatus = strtoupper((string) data_get($payload, 'transaction.status', ''));
+
+        if ($transactionStatus !== '') {
+            return $transactionStatus;
+        }
+
+        return match (strtoupper((string) data_get($payload, 'order.status', ''))) {
+            'ORDER_EXPIRED' => 'EXPIRED',
+            'ORDER_GENERATED', 'ORDER_RECOVERED' => 'PENDING',
+            default => '',
+        };
+    }
+
+    /**
+     * Determine whether a DOKU status means the order is paid.
+     */
+    private function isPaidStatus(string $status): bool
+    {
+        return $status === 'SUCCESS';
+    }
+
+    /**
+     * Map a DOKU transaction status to the local order status.
+     */
+    private function mapStatus(string $status): ?string
     {
         return match ($status) {
-            Order::STATUS_SETTLEMENT => Order::STATUS_SETTLEMENT,
-            Order::STATUS_CAPTURE => $fraudStatus === 'accept'
-                ? Order::STATUS_CAPTURE
-                : Order::STATUS_PENDING,
-            Order::STATUS_PENDING => Order::STATUS_PENDING,
-            Order::STATUS_DENY => Order::STATUS_DENY,
-            Order::STATUS_CANCEL => Order::STATUS_CANCEL,
-            Order::STATUS_EXPIRE => Order::STATUS_EXPIRE,
-            'refund', 'partial_refund' => Order::STATUS_REFUND,
-            default => Order::STATUS_FAILURE,
+            'SUCCESS' => Order::STATUS_SETTLEMENT,
+            'PENDING', 'REDIRECT' => Order::STATUS_PENDING,
+            'EXPIRED' => Order::STATUS_EXPIRE,
+            'REFUNDED', 'PARTIAL_REFUNDED' => Order::STATUS_REFUND,
+            'VOIDED', 'CANCEL' => Order::STATUS_CANCEL,
+            'DENY' => Order::STATUS_DENY,
+            'FAILURE' => Order::STATUS_FAILURE,
+            default => null,
         };
     }
 }

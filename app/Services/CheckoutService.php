@@ -6,7 +6,7 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
-use App\Services\Midtrans\MidtransClient;
+use App\Services\Doku\DokuClient;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -15,10 +15,10 @@ use Throwable;
 
 class CheckoutService
 {
-    public function __construct(private MidtransClient $client) {}
+    public function __construct(private DokuClient $client) {}
 
     /**
-     * Create or reuse a pending order and obtain a Snap token.
+     * Create or reuse a pending order and obtain a DOKU payment URL.
      */
     public function createOrder(User $user): Order
     {
@@ -53,7 +53,7 @@ class CheckoutService
         $pendingOrder = $user->orders()
             ->pending()
             ->where('plan_id', $plan->id)
-            ->whereNotNull('snap_token')
+            ->whereNotNull('payment_token')
             ->where(function (Builder $query): void {
                 $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
             })
@@ -73,11 +73,11 @@ class CheckoutService
         ]);
 
         try {
-            $snap = $this->client->createSnapTransaction($order, $user, $plan);
+            $payment = $this->client->createPayment($order, $user, $plan);
         } catch (Throwable $e) {
             $order->update(['status' => Order::STATUS_FAILURE]);
 
-            Log::error('Gagal membuat transaksi Midtrans.', [
+            Log::error('Gagal membuat transaksi DOKU.', [
                 'order_id' => $order->order_id,
                 'exception' => $e,
             ]);
@@ -86,18 +86,19 @@ class CheckoutService
         }
 
         $order->update([
-            'snap_token' => $snap['token'],
-            'snap_redirect_url' => $snap['redirect_url'],
+            'payment_token' => $payment['token'],
+            'payment_url' => $payment['redirect_url'],
+            'expires_at' => $payment['expires_at'] ?? $order->expires_at,
         ]);
 
         return $order->refresh();
     }
 
     /**
-     * Build a unique Midtrans order id.
+     * Build a unique DOKU invoice number.
      */
     private function generateOrderId(User $user): string
     {
-        return 'NQ-'.now()->format('YmdHis').'-'.$user->id.'-'.Str::upper(Str::random(6));
+        return 'NQ'.now()->format('ymdHis').$user->id.Str::upper(Str::random(4));
     }
 }

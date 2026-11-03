@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Services\CheckoutService;
-use App\Services\Midtrans\MidtransClient;
+use App\Services\Doku\DokuClient;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -29,13 +29,13 @@ class BillingController extends Controller
             'subscription' => $user->currentSubscription(),
             'orders' => $orders,
             'pendingOrder' => $orders->first(
-                fn (Order $order): bool => $order->isPayable() && $order->snap_token !== null
+                fn (Order $order): bool => $order->isPayable() && $order->payment_token !== null
             ),
         ]);
     }
 
     /**
-     * Create (or reuse) an order and send the user to Midtrans Snap.
+     * Create (or reuse) an order and send the user to the DOKU payment page.
      */
     public function checkout(Request $request, CheckoutService $checkout): RedirectResponse|JsonResponse
     {
@@ -47,22 +47,24 @@ class BillingController extends Controller
 
         if ($request->expectsJson()) {
             return response()->json([
-                'token' => $order->snap_token,
-                'redirect_url' => $order->snap_redirect_url,
+                'token' => $order->payment_token,
+                'redirect_url' => $order->payment_url,
             ]);
         }
 
-        return redirect()->away($order->snap_redirect_url);
+        return redirect()->away($order->payment_url);
     }
 
     /**
-     * Handle the Midtrans finish redirect and refresh the order status.
+     * Handle the DOKU finish redirect and refresh the order status.
      */
-    public function finish(Request $request, MidtransClient $client, PaymentService $payments): RedirectResponse
+    public function finish(Request $request, DokuClient $client, PaymentService $payments): RedirectResponse
     {
+        $orderId = (string) $request->query('order_id', $request->query('invoice_number', ''));
+
         $order = $request->user()
             ->orders()
-            ->where('order_id', (string) $request->query('order_id', ''))
+            ->where('order_id', $orderId)
             ->first();
 
         if ($order === null) {
@@ -86,7 +88,7 @@ class BillingController extends Controller
     /**
      * Manually refresh the latest pending order status.
      */
-    public function sync(Request $request, MidtransClient $client, PaymentService $payments): RedirectResponse
+    public function sync(Request $request, DokuClient $client, PaymentService $payments): RedirectResponse
     {
         $order = $request->user()->orders()->pending()->latest()->first();
 
@@ -106,9 +108,9 @@ class BillingController extends Controller
     }
 
     /**
-     * Pull the latest Midtrans status for an order.
+     * Pull the latest DOKU status for an order.
      */
-    private function syncOrder(Order $order, MidtransClient $client, PaymentService $payments): void
+    private function syncOrder(Order $order, DokuClient $client, PaymentService $payments): void
     {
         if (! $client->isConfigured()) {
             return;
@@ -117,7 +119,7 @@ class BillingController extends Controller
         try {
             $payload = $client->getTransactionStatus($order->order_id);
         } catch (Throwable $e) {
-            Log::warning('Gagal mengambil status transaksi Midtrans.', [
+            Log::warning('Gagal mengambil status transaksi DOKU.', [
                 'order_id' => $order->order_id,
                 'exception' => $e,
             ]);
@@ -125,11 +127,18 @@ class BillingController extends Controller
             return;
         }
 
-        if ((int) round((float) ($payload['gross_amount'] ?? 0)) !== $order->gross_amount) {
-            Log::error('Nominal status Midtrans tidak cocok.', [
+        $grossAmount = (int) round((float) (
+            data_get($payload, 'order.amount')
+            ?? data_get($payload, 'response.order.amount')
+            ?? data_get($payload, 'gross_amount')
+            ?? 0
+        ));
+
+        if ($grossAmount !== $order->gross_amount) {
+            Log::error('Nominal status DOKU tidak cocok.', [
                 'order_id' => $order->order_id,
                 'expected' => $order->gross_amount,
-                'received' => $payload['gross_amount'] ?? null,
+                'received' => $grossAmount,
             ]);
 
             return;

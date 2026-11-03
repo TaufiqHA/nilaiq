@@ -38,7 +38,7 @@ class SubscriptionController extends Controller
     }
 
     /**
-     * Create a Snap transaction for the mobile app.
+     * Create a DOKU payment for the mobile app.
      */
     public function checkout(Request $request, CheckoutService $checkout): JsonResponse
     {
@@ -51,8 +51,8 @@ class SubscriptionController extends Controller
         return response()->json([
             'order_id' => $order->order_id,
             'gross_amount' => $order->gross_amount,
-            'token' => $order->snap_token,
-            'redirect_url' => $order->snap_redirect_url,
+            'token' => $order->payment_token,
+            'redirect_url' => $order->payment_url,
             'expires_at' => $order->expires_at?->toIso8601String(),
         ]);
     }

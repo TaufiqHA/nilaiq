@@ -17,10 +17,8 @@
         : ($isActive
             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-900/40'
             : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-300 dark:border-red-900/40');
-    $clientKey = (string) config('services.midtrans.client_key');
-    $snapUrl = config('services.midtrans.is_production')
-        ? 'https://app.midtrans.com/snap/snap.js'
-        : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    $paymentsConfigured = (string) config('services.doku.client_id') !== ''
+        && (string) config('services.doku.secret_key') !== '';
 @endphp
 
 <div class="mx-auto max-w-5xl py-6 sm:py-8">
@@ -106,19 +104,19 @@
                         <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/25 dark:text-emerald-300">
                             Akun Anda memiliki akses selamanya. Tidak ada pembayaran yang diperlukan.
                         </div>
-                    @elseif ($clientKey !== '')
-                        <form id="checkout-form" method="POST" action="{{ route('billing.checkout') }}">
+                    @elseif ($paymentsConfigured)
+                        <form method="POST" action="{{ route('billing.checkout') }}">
                             @csrf
-                            <button type="submit" id="pay-button" class="inline-flex w-full items-center justify-center gap-2 rounded-base bg-brand px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-brand/20 transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto">
+                            <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-base bg-brand px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-brand/20 transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto">
                                 <x-heroicon-o-credit-card class="h-5 w-5" />
-                                <span id="pay-button-label">
+                                <span>
                                     {{ $canRenew ? 'Perpanjang 1 Tahun' : 'Bayar & Aktifkan Langganan' }}
                                 </span>
                             </button>
                         </form>
                     @else
                         <div class="rounded-xl border border-default bg-neutral-secondary-medium p-4 text-sm text-body">
-                            Pembayaran belum tersedia karena kredensial Midtrans belum dikonfigurasi. Hubungi admin untuk mengaktifkan pembayaran.
+                            Pembayaran belum tersedia karena kredensial DOKU belum dikonfigurasi. Hubungi admin untuk mengaktifkan pembayaran.
                         </div>
                     @endif
 
@@ -128,7 +126,7 @@
                                 <p class="font-bold text-sky-800 dark:text-sky-300">Menunggu pembayaran</p>
                                 <p class="mt-0.5 truncate text-xs text-sky-700 dark:text-sky-400">Order {{ $pendingOrder->order_id }} · Rp{{ number_format($pendingOrder->gross_amount, 0, ',', '.') }}</p>
                             </div>
-                            <a href="{{ $pendingOrder->snap_redirect_url }}" target="_blank" rel="noopener noreferrer" class="rounded-base bg-sky-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-700">
+                            <a href="{{ $pendingOrder->payment_url }}" target="_blank" rel="noopener noreferrer" class="rounded-base bg-sky-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-700">
                                 Lanjutkan
                             </a>
                             <form method="POST" action="{{ route('billing.sync') }}">
@@ -141,7 +139,7 @@
                     @endif
 
                     <p class="mt-4 text-xs leading-relaxed text-body">
-                        Pembayaran diproses aman oleh Midtrans. Metode yang tersedia meliputi transfer bank/VA, e-wallet, QRIS, dan kartu kredit/debit.
+                        Pembayaran diproses aman oleh DOKU. Metode yang tersedia meliputi transfer bank/VA, e-wallet, QRIS, dan kartu kredit/debit.
                     </p>
                 </div>
                 @endif
@@ -202,68 +200,4 @@
     </section>
 </div>
 
-@if ($clientKey !== '')
-    <script src="{{ $snapUrl }}" data-client-key="{{ $clientKey }}"></script>
-    <script>
-        (function () {
-            const form = document.getElementById('checkout-form');
-            const button = document.getElementById('pay-button');
-            const label = document.getElementById('pay-button-label');
-            const originalLabel = label ? label.textContent : '';
-
-            if (!form || !button || typeof window.snap === 'undefined') {
-                return;
-            }
-
-            form.addEventListener('submit', async function (event) {
-                event.preventDefault();
-
-                button.disabled = true;
-                if (label) {
-                    label.textContent = 'Menyiapkan pembayaran...';
-                }
-
-                try {
-                    const response = await fetch(form.action, {
-                        method: 'POST',
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        },
-                    });
-
-                    const data = await response.json();
-
-                    if (!response.ok || !data.token) {
-                        throw new Error(data.message || 'Gagal menyiapkan pembayaran.');
-                    }
-
-                    window.snap.pay(data.token, {
-                        onSuccess: function (result) {
-                            window.location.href = '{{ route('billing.finish') }}?order_id=' + encodeURIComponent(result.order_id);
-                        },
-                        onPending: function (result) {
-                            window.location.href = '{{ route('billing.finish') }}?order_id=' + encodeURIComponent(result.order_id);
-                        },
-                        onError: function () {
-                            window.location.href = '{{ route('billing.index') }}';
-                        },
-                        onClose: function () {
-                            button.disabled = false;
-                            if (label) {
-                                label.textContent = originalLabel;
-                            }
-                        },
-                    });
-                } catch (error) {
-                    button.disabled = false;
-                    if (label) {
-                        label.textContent = originalLabel;
-                    }
-                    alert(error.message || 'Terjadi kesalahan. Silakan coba lagi.');
-                }
-            });
-        })();
-    </script>
-@endif
 @endsection

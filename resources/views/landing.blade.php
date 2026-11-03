@@ -294,7 +294,7 @@
                             'Trial gratis '.$trialDays.' hari tanpa kartu kredit',
                             'Guru mapel & wali kelas',
                             'Update fitur selama berlangganan',
-                            'Pembayaran aman via Midtrans',
+                            'Pembayaran aman via DOKU',
                         ] as $benefit)
                             <li class="flex items-start gap-2.5">
                                 <x-heroicon-o-check-circle class="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />

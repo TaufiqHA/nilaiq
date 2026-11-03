@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->preventRequestForgery(except: [
-            'midtrans/notification',
+            'doku/notification',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

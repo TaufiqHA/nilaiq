@@ -18,6 +18,7 @@ use App\Http\Controllers\ClassWaliKelasController;
 use App\Http\Controllers\DailyTestMeetingsController;
 use App\Http\Controllers\DailyTestScoresController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DokuNotificationController;
 use App\Http\Controllers\EkskulController;
 use App\Http\Controllers\FinalExamsController;
 use App\Http\Controllers\FinalScoresController;
@@ -25,7 +26,6 @@ use App\Http\Controllers\LandingController;
 use App\Http\Controllers\MapelSettingsController;
 use App\Http\Controllers\MidtermExamsController;
 use App\Http\Controllers\MidtermScoresController;
-use App\Http\Controllers\MidtransNotificationController;
 use App\Http\Controllers\NilaiMapelController;
 use App\Http\Controllers\PrestasiController;
 use App\Http\Controllers\ProfileController;
@@ -50,8 +50,8 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('/', [LandingController::class, 'index'])->name('home');
 
-Route::post('/midtrans/notification', MidtransNotificationController::class)
-    ->name('midtrans.notification');
+Route::post('/doku/notification', DokuNotificationController::class)
+    ->name('doku.notification');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', function () {

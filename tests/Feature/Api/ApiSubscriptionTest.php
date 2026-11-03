@@ -20,8 +20,9 @@ class ApiSubscriptionTest extends TestCase
         parent::setUp();
 
         config([
-            'services.midtrans.server_key' => 'SB-Mid-server-test',
-            'services.midtrans.client_key' => 'SB-Mid-client-test',
+            'services.doku.client_id' => 'MCH-0001-test',
+            'services.doku.secret_key' => 'SK-test',
+            'services.doku.is_production' => false,
         ]);
     }
 
@@ -64,17 +65,22 @@ class ApiSubscriptionTest extends TestCase
     }
 
     /**
-     * Test the mobile checkout endpoint returns a Snap token.
+     * Test the mobile checkout endpoint returns a DOKU payment URL.
      */
-    public function test_mobile_checkout_returns_snap_token(): void
+    public function test_mobile_checkout_returns_payment_url(): void
     {
         Plan::factory()->create();
 
         Http::fake([
-            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token' => 'mobile-snap-token',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/mobile-snap-token',
-            ], 201),
+            'api-sandbox.doku.com/checkout/v1/payment' => Http::response([
+                'response' => [
+                    'payment' => [
+                        'token_id' => 'mobile-doku-token',
+                        'url' => 'https://sandbox.doku.com/checkout/v1/payment/mobile-doku-token',
+                        'expired_date' => now('Asia/Jakarta')->addDay()->format('YmdHis'),
+                    ],
+                ],
+            ]),
         ]);
 
         /** @var User $user */
@@ -83,7 +89,8 @@ class ApiSubscriptionTest extends TestCase
 
         $this->postJson('/api/subscription/checkout')
             ->assertOk()
-            ->assertJsonPath('token', 'mobile-snap-token')
+            ->assertJsonPath('token', 'mobile-doku-token')
+            ->assertJsonPath('redirect_url', 'https://sandbox.doku.com/checkout/v1/payment/mobile-doku-token')
             ->assertJsonPath('gross_amount', 150000);
 
         $this->assertSame(Order::STATUS_PENDING, Order::query()->firstOrFail()->status);

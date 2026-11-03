@@ -18,5 +18,5 @@ Schedule::command('backup:run --only-db')->dailyAt('00:10')->runInBackground();
 Schedule::command('subscriptions:expire')->dailyAt('00:05');
 Schedule::command('subscriptions:send-reminders')->dailyAt('08:00');
 
-// Reconcile payments in case the Midtrans webhook is delayed or unreachable.
+// Reconcile payments in case the DOKU webhook is delayed or unreachable.
 Schedule::command('orders:sync-pending')->everyTenMinutes()->withoutOverlapping();

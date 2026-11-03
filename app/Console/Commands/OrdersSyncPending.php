@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Order;
-use App\Services\Midtrans\MidtransClient;
+use App\Services\Doku\DokuClient;
 use App\Services\PaymentService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -12,23 +12,23 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 #[Signature('orders:sync-pending')]
-#[Description('Sinkronkan status order Midtrans yang masih menunggu pembayaran')]
+#[Description('Sinkronkan status order DOKU yang masih menunggu pembayaran')]
 class OrdersSyncPending extends Command
 {
     /**
      * Execute the console command.
      */
-    public function handle(MidtransClient $client, PaymentService $payments): int
+    public function handle(DokuClient $client, PaymentService $payments): int
     {
         if (! $client->isConfigured()) {
-            $this->warn('Kredensial Midtrans belum dikonfigurasi. Sinkronisasi dilewati.');
+            $this->warn('Kredensial DOKU belum dikonfigurasi. Sinkronisasi dilewati.');
 
             return self::SUCCESS;
         }
 
         $orders = Order::query()
             ->pending()
-            ->whereNotNull('snap_token')
+            ->whereNotNull('payment_token')
             ->where('created_at', '>=', now()->subDays(2))
             ->orderBy('id')
             ->limit(100)
@@ -43,7 +43,7 @@ class OrdersSyncPending extends Command
             try {
                 $payload = $client->getTransactionStatus($order->order_id);
             } catch (Throwable $e) {
-                Log::warning('Gagal sinkronisasi status order Midtrans.', [
+                Log::warning('Gagal sinkronisasi status order DOKU.', [
                     'order_id' => $order->order_id,
                     'exception' => $e,
                 ]);
@@ -51,13 +51,18 @@ class OrdersSyncPending extends Command
                 continue;
             }
 
-            $grossAmount = (int) round((float) ($payload['gross_amount'] ?? 0));
+            $grossAmount = (int) round((float) (
+                data_get($payload, 'order.amount')
+                ?? data_get($payload, 'response.order.amount')
+                ?? data_get($payload, 'gross_amount')
+                ?? 0
+            ));
 
             if ($grossAmount !== $order->gross_amount) {
-                Log::error('Nominal status Midtrans tidak cocok saat sinkronisasi.', [
+                Log::error('Nominal status DOKU tidak cocok saat sinkronisasi.', [
                     'order_id' => $order->order_id,
                     'expected' => $order->gross_amount,
-                    'received' => $payload['gross_amount'] ?? null,
+                    'received' => $grossAmount,
                 ]);
 
                 continue;

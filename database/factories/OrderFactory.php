@@ -25,8 +25,8 @@ class OrderFactory extends Factory
             'order_id' => 'NQ-'.fake()->unique()->numerify('##########'),
             'gross_amount' => 150000,
             'status' => Order::STATUS_PENDING,
-            'snap_token' => null,
-            'snap_redirect_url' => null,
+            'payment_token' => null,
+            'payment_url' => null,
             'payment_type' => null,
             'transaction_id' => null,
             'fraud_status' => null,
@@ -43,7 +43,7 @@ class OrderFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'status' => Order::STATUS_SETTLEMENT,
-            'payment_type' => 'bank_transfer',
+            'payment_type' => 'VIRTUAL_ACCOUNT_BCA',
             'transaction_id' => fake()->uuid(),
             'paid_at' => now(),
         ]);
