@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'class_id',
+    'academic_year_id',
     'nis',
     'nisn',
     'name',
@@ -27,6 +28,24 @@ class Students extends Model
 {
     /** @use HasFactory<StudentsFactory> */
     use HasFactory;
+
+    /**
+     * Keep the denormalized academic year in sync with the student's class.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Students $student): void {
+            if ($student->class_id === null) {
+                return;
+            }
+
+            if ($student->academic_year_id === null || $student->isDirty('class_id')) {
+                $student->academic_year_id = Classes::query()
+                    ->whereKey($student->class_id)
+                    ->value('academic_year_id');
+            }
+        });
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -46,6 +65,14 @@ class Students extends Model
     public function class(): BelongsTo
     {
         return $this->belongsTo(Classes::class, 'class_id');
+    }
+
+    /**
+     * Get the academic year that owns the student.
+     */
+    public function academicYear(): BelongsTo
+    {
+        return $this->belongsTo(AcademicYear::class);
     }
 
     /**

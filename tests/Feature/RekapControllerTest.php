@@ -146,6 +146,7 @@ class RekapControllerTest extends TestCase
             'student' => [
                 'id' => $studentA->id,
                 'class_id' => $class->id,
+                'academic_year_id' => $studentA->academic_year_id,
                 'nis' => $studentA->nis,
                 'nisn' => $studentA->nisn,
                 'name' => 'Student A',
@@ -183,6 +184,7 @@ class RekapControllerTest extends TestCase
             'student' => [
                 'id' => $studentB->id,
                 'class_id' => $class->id,
+                'academic_year_id' => $studentB->academic_year_id,
                 'nis' => $studentB->nis,
                 'nisn' => $studentB->nisn,
                 'name' => 'Student B',

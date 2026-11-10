@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicYear;
 use App\Models\Classes;
 use App\Models\Students;
 use App\Models\User;
@@ -115,11 +116,14 @@ class StudentsTest extends TestCase
     {
         /** @var User $user */
         $user = User::factory()->create(['role' => 'mapel']);
+        $academicYear = AcademicYear::factory()->create(['user_id' => $user->id]);
+        $existingClass = Classes::factory()->create(['academic_year_id' => $academicYear->id]);
         $existingStudent = Students::factory()->create([
+            'class_id' => $existingClass->id,
             'nis' => '1111111111',
             'nisn' => '2222222222',
         ]);
-        $newClass = Classes::factory()->create();
+        $newClass = Classes::factory()->create(['academic_year_id' => $academicYear->id]);
 
         $response = $this->actingAs($user)->post(route('students.store'), [
             'class_id' => $newClass->id,
@@ -292,7 +296,7 @@ class StudentsTest extends TestCase
         /** @var User $user */
         $user = User::factory()->create(['role' => 'mapel']);
         $class = Classes::factory()->create();
-        Students::factory()->create(['nis' => '88888']);
+        Students::factory()->create(['class_id' => $class->id, 'nis' => '88888']);
 
         $importData = [
             'class_id' => $class->id,

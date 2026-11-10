@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class StudentsController extends Controller
@@ -37,7 +38,8 @@ class StudentsController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate($this->validationRules());
+        $academicYearId = $this->targetAcademicYearId($request);
+        $validated = $request->validate($this->validationRules(null, $academicYearId), $this->validationMessages());
 
         $student = Students::create($validated);
 
@@ -60,7 +62,8 @@ class StudentsController extends Controller
      */
     public function update(Request $request, Students $student): JsonResponse
     {
-        $validated = $request->validate($this->validationRules($student->id));
+        $academicYearId = $this->targetAcademicYearId($request);
+        $validated = $request->validate($this->validationRules($student->id, $academicYearId), $this->validationMessages());
 
         $student->update($validated);
 
@@ -95,11 +98,13 @@ class StudentsController extends Controller
      */
     public function import(Request $request): JsonResponse
     {
+        $academicYearId = $this->targetAcademicYearId($request);
+
         $validated = $request->validate([
             'class_id' => ['required', new OwnedExists(Classes::class)],
             'students' => ['required', 'array', 'min:1'],
-            'students.*.nis' => ['required', 'string', 'max:50', 'distinct', 'unique:students,nis'],
-            'students.*.nisn' => ['required', 'string', 'max:50', 'distinct', 'unique:students,nisn'],
+            'students.*.nis' => ['required', 'string', 'max:50', 'distinct', Rule::unique('students', 'nis')->where('academic_year_id', $academicYearId)],
+            'students.*.nisn' => ['required', 'string', 'max:50', 'distinct', Rule::unique('students', 'nisn')->where('academic_year_id', $academicYearId)],
             'students.*.name' => ['required', 'string', 'max:255'],
             'students.*.gender' => ['required', 'string', 'in:L,P'],
             'students.*.birth_place' => ['required', 'string', 'max:255'],
@@ -109,8 +114,8 @@ class StudentsController extends Controller
             'students.*.parent_phone' => ['required', 'string', 'max:50'],
             'students.*.status' => ['required', 'string', 'in:ACTIVE,INACTIVE'],
         ], [
-            'students.*.nis.unique' => 'NIS :value sudah terdaftar di sistem.',
-            'students.*.nisn.unique' => 'NISN :value sudah terdaftar di sistem.',
+            'students.*.nis.unique' => 'NIS :value sudah terdaftar di semester ini.',
+            'students.*.nisn.unique' => 'NISN :value sudah terdaftar di semester ini.',
             'students.*.nis.distinct' => 'NIS :value duplikat di dalam file import.',
             'students.*.nisn.distinct' => 'NISN :value duplikat di dalam file import.',
         ]);
@@ -272,16 +277,55 @@ Do not return any explanation, markdown formatting (like ```json), or extra text
     }
 
     /**
-     * Get the validation rules for the students request.
-     *
-     * @return array<string, array<int, string>>
+     * Get the academic year of the class selected in the request.
      */
-    private function validationRules(?int $studentId = null): array
+    private function targetAcademicYearId(Request $request): ?int
+    {
+        $classId = $request->input('class_id');
+
+        if (! $classId || ! is_numeric($classId)) {
+            return null;
+        }
+
+        $academicYearId = Classes::ownedBy(auth()->user())
+            ->whereKey((int) $classId)
+            ->value('academic_year_id');
+
+        return $academicYearId !== null ? (int) $academicYearId : null;
+    }
+
+    /**
+     * Get the custom validation messages for student requests.
+     *
+     * @return array<string, string>
+     */
+    private function validationMessages(): array
     {
         return [
+            'nis.unique' => 'NIS sudah terdaftar di semester ini.',
+            'nisn.unique' => 'NISN sudah terdaftar di semester ini.',
+        ];
+    }
+
+    /**
+     * Get the validation rules for the students request.
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    private function validationRules(?int $studentId = null, ?int $academicYearId = null): array
+    {
+        $uniqueNis = Rule::unique('students', 'nis')->where('academic_year_id', $academicYearId);
+        $uniqueNisn = Rule::unique('students', 'nisn')->where('academic_year_id', $academicYearId);
+
+        if ($studentId !== null) {
+            $uniqueNis->ignore($studentId);
+            $uniqueNisn->ignore($studentId);
+        }
+
+        return [
             'class_id' => ['required', new OwnedExists(Classes::class)],
-            'nis' => ['required', 'string', 'max:50', 'unique:students,nis'.($studentId ? ','.$studentId : '')],
-            'nisn' => ['required', 'string', 'max:50', 'unique:students,nisn'.($studentId ? ','.$studentId : '')],
+            'nis' => ['required', 'string', 'max:50', $uniqueNis],
+            'nisn' => ['required', 'string', 'max:50', $uniqueNisn],
             'name' => ['required', 'string', 'max:255'],
             'gender' => ['required', 'string', 'in:L,P'],
             'birth_place' => ['required', 'string', 'max:255'],

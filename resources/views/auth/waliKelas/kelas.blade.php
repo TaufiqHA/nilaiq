@@ -354,6 +354,10 @@
                 return;
             }
             
+            const oddYears = new Set(
+                data.filter(item => item.semester === 'GANJIL').map(item => item.year)
+            );
+
             data.forEach(year => {
                 const tr = document.createElement('tr');
                 tr.className = 'hover:bg-neutral-secondary-soft transition-colors duration-150 border-b border-default';
@@ -366,6 +370,11 @@
                 // Escape string values for JS attribute safety
                 const escapedYear = year.year.replace(/'/g, "\\'");
                 const escapedSemester = year.semester.replace(/'/g, "\\'");
+                const copyButton = year.semester === 'GENAP' && oddYears.has(year.year)
+                    ? `<button type="button" onclick="copyAcademicYearData(${year.id})" class="text-sky-600 hover:text-sky-800 font-bold text-xs p-1 rounded transition-colors cursor-pointer">
+                            Salin
+                       </button>`
+                    : '';
                 
                 tr.innerHTML = `
                     <td class="px-4 py-3 font-semibold text-heading">${year.year}</td>
@@ -376,6 +385,7 @@
                         </span>
                     </td>
                     <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                        ${copyButton}
                         <button type="button" onclick="editAcademicYear(${year.id}, '${escapedYear}', '${escapedSemester}', ${year.is_active})" class="text-brand hover:text-brand-strong font-bold text-xs p-1 rounded transition-colors cursor-pointer">
                             Edit
                         </button>
@@ -441,6 +451,30 @@
         } catch (e) {
             console.error(e);
             alert('Terjadi kesalahan saat menyimpan data.');
+        }
+    }
+
+    async function copyAcademicYearData(id) {
+        if (!confirm('Salin data kelas, siswa, dan data master dari semester Ganjil? Absensi dan nilai tidak akan disalin.')) return;
+
+        try {
+            const response = await fetch(`/academic-years/${id}/copy-master-data`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'Gagal menyalin data');
+
+            alert(result.message || 'Data berhasil disalin.');
+            window.location.reload();
+        } catch (e) {
+            console.error(e);
+            alert(e.message || 'Terjadi kesalahan saat menyalin data.');
         }
     }
 

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'year',
@@ -50,6 +51,30 @@ class AcademicYear extends Model
             ->where('is_active', true)
             ->latest()
             ->first();
+    }
+
+    /**
+     * Get the classes for the academic year.
+     */
+    public function classes(): HasMany
+    {
+        return $this->hasMany(Classes::class);
+    }
+
+    /**
+     * Get the wali kelas classes for the academic year.
+     */
+    public function classWaliKelas(): HasMany
+    {
+        return $this->hasMany(ClassWaliKelas::class);
+    }
+
+    /**
+     * Determine whether the academic year already has class master data.
+     */
+    public function hasClassMasterData(): bool
+    {
+        return $this->classes()->exists() || $this->classWaliKelas()->exists();
     }
 
     /**

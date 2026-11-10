@@ -3,12 +3,14 @@
 @section('title', 'Tahun Ajaran')
 
 @section('content')
+@php($ganjilYears = $ganjilYears ?? collect())
 <div class="max-w-6xl mx-auto py-8 px-4">
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
         <div>
             <h1 class="hidden sm:block text-3xl font-extrabold text-heading tracking-tight mb-2">Tahun Ajaran</h1>
             <p class="text-body">Kelola tahun ajaran aktif dan semester (Ganjil/Genap) untuk sistem penilaian.</p>
+            <p class="text-xs text-body mt-1">Saat semester Genap dibuat, data kelas dan siswa semester Ganjil otomatis disalin. Absensi dan nilai tidak disalin.</p>
         </div>
     </div>
 
@@ -19,6 +21,17 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span class="font-medium text-sm">{{ session('success') }}</span>
+    </div>
+    @endif
+
+    @if($errors->any())
+    <div class="mb-6 p-4 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 rounded-base text-red-800 dark:text-red-300">
+        <p class="font-bold text-sm mb-1">Terjadi kesalahan:</p>
+        <ul class="list-disc pl-5 space-y-0.5 text-sm">
+            @foreach($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
     </div>
     @endif
 
@@ -118,6 +131,16 @@
                                                     class="text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-emerald-500 rounded-base transition-all duration-200 cursor-pointer">
                                                 Aktifkan
                                             </button>
+                                        @endif
+
+                                        @if($year->semester === 'GENAP' && $ganjilYears->has($year->year))
+                                            <form action="{{ route('academic-years.copy-master-data', $year) }}" method="POST" onsubmit="return confirm('Salin data kelas, siswa, dan data master dari semester Ganjil? Absensi dan nilai tidak akan disalin.')">
+                                                @csrf
+                                                <button type="submit"
+                                                        class="text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-sky-500 rounded-base transition-all duration-200 cursor-pointer">
+                                                    Salin Data Ganjil
+                                                </button>
+                                            </form>
                                         @endif
 
                                         <!-- Edit button triggers Javascript fill -->

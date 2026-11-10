@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'class_id',
+    'academic_year_id',
     'nis',
     'nisn',
     'name',
@@ -52,6 +53,24 @@ class StudentWaliKelas extends Model
     protected $table = 'student_wali_kelas';
 
     /**
+     * Keep the denormalized academic year in sync with the student's class.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (StudentWaliKelas $student): void {
+            if ($student->class_id === null) {
+                return;
+            }
+
+            if ($student->academic_year_id === null || $student->isDirty('class_id')) {
+                $student->academic_year_id = ClassWaliKelas::query()
+                    ->whereKey($student->class_id)
+                    ->value('academic_year_id');
+            }
+        });
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -70,6 +89,14 @@ class StudentWaliKelas extends Model
     public function classWaliKelas(): BelongsTo
     {
         return $this->belongsTo(ClassWaliKelas::class, 'class_id');
+    }
+
+    /**
+     * Get the academic year that owns the student.
+     */
+    public function academicYear(): BelongsTo
+    {
+        return $this->belongsTo(AcademicYear::class);
     }
 
     /**
