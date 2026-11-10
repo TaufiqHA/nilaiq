@@ -124,11 +124,11 @@
                                     @endif
                                 </td>
                                 <td class="py-3.5 text-sm text-right">
-                                    <div class="inline-flex flex-wrap items-center justify-end gap-2">
+                                    <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
                                         @if(! $year->is_active)
                                             <button type="button"
                                                     onclick="openActivateModal({{ $year->id }}, {{ json_encode($year->year) }})"
-                                                    class="text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-emerald-500 rounded-base transition-all duration-200 cursor-pointer">
+                                                    class="whitespace-nowrap text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 bg-transparent font-semibold text-xs py-1.5 px-2.5 border border-default hover:border-emerald-500 rounded-base transition-all duration-200 cursor-pointer">
                                                 Aktifkan
                                             </button>
                                         @endif
@@ -137,8 +137,9 @@
                                             <form action="{{ route('academic-years.copy-master-data', $year) }}" method="POST" onsubmit="return confirm('Salin data kelas, siswa, dan data master dari semester Ganjil? Absensi dan nilai tidak akan disalin.')">
                                                 @csrf
                                                 <button type="submit"
-                                                        class="text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-sky-500 rounded-base transition-all duration-200 cursor-pointer">
-                                                    Salin Data Ganjil
+                                                        title="Salin data kelas dan siswa dari semester Ganjil"
+                                                        class="whitespace-nowrap text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 bg-transparent font-semibold text-xs py-1.5 px-2.5 border border-default hover:border-sky-500 rounded-base transition-all duration-200 cursor-pointer">
+                                                    Salin
                                                 </button>
                                             </form>
                                         @endif
@@ -146,7 +147,7 @@
                                         <!-- Edit button triggers Javascript fill -->
                                         <button type="button" 
                                                 onclick="editAcademicYear({{ json_encode($year) }})"
-                                                class="text-brand hover:text-brand-strong bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-brand rounded-base transition-all duration-200 cursor-pointer">
+                                                class="whitespace-nowrap text-brand hover:text-brand-strong bg-transparent font-semibold text-xs py-1.5 px-2.5 border border-default hover:border-brand rounded-base transition-all duration-200 cursor-pointer">
                                             Ubah
                                         </button>
 
@@ -155,7 +156,7 @@
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" 
-                                                    class="text-fg-danger-strong hover:text-red-700 bg-transparent font-semibold text-xs py-1.5 px-3 border border-default hover:border-fg-danger-strong rounded-base transition-all duration-200 cursor-pointer">
+                                                    class="whitespace-nowrap text-fg-danger-strong hover:text-red-700 bg-transparent font-semibold text-xs py-1.5 px-2.5 border border-default hover:border-fg-danger-strong rounded-base transition-all duration-200 cursor-pointer">
                                                 Hapus
                                             </button>
                                         </form>
