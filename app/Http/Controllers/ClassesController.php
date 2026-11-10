@@ -7,6 +7,7 @@ use App\Models\Classes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ClassesController extends Controller
@@ -17,19 +18,16 @@ class ClassesController extends Controller
     public function index(Request $request): JsonResponse|View
     {
         $activeYear = AcademicYear::getActive();
-        $classes = $activeYear
-            ? Classes::where('academic_year_id', $activeYear->id)->with(['academicYear', 'students'])->get()
-            : Classes::with(['academicYear', 'students'])->get();
-        $academicYears = AcademicYear::where('user_id', auth()->id())
-            ->orderBy('year', 'desc')
-            ->orderBy('semester', 'asc')
+        $classes = Classes::ownedBy(auth()->user())
+            ->when($activeYear, fn ($query) => $query->where('academic_year_id', $activeYear->id))
+            ->with(['academicYear', 'students'])
             ->get();
 
         if ($request->wantsJson()) {
             return response()->json($classes);
         }
 
-        return view('auth.class', compact('classes', 'academicYears'));
+        return view('auth.class', compact('classes', 'activeYear'));
     }
 
     /**
@@ -38,7 +36,15 @@ class ClassesController extends Controller
     public function store(Request $request): JsonResponse|RedirectResponse
     {
         $validated = $request->validate($this->validationRules());
+        $activeYear = AcademicYear::getActive();
 
+        if (! $activeYear) {
+            throw ValidationException::withMessages([
+                'academic_year_id' => 'Aktifkan tahun ajaran terlebih dahulu sebelum menambahkan kelas.',
+            ]);
+        }
+
+        $validated['academic_year_id'] = $activeYear->id;
         $class = Classes::create($validated);
 
         if ($request->wantsJson()) {
@@ -63,15 +69,12 @@ class ClassesController extends Controller
         }
 
         $activeYear = AcademicYear::getActive();
-        $classes = $activeYear
-            ? Classes::where('academic_year_id', $activeYear->id)->with(['academicYear', 'students'])->get()
-            : Classes::with(['academicYear', 'students'])->get();
-        $academicYears = AcademicYear::where('user_id', auth()->id())
-            ->orderBy('year', 'desc')
-            ->orderBy('semester', 'asc')
+        $classes = Classes::ownedBy(auth()->user())
+            ->when($activeYear, fn ($query) => $query->where('academic_year_id', $activeYear->id))
+            ->with(['academicYear', 'students'])
             ->get();
 
-        return view('auth.class', compact('classes', 'academicYears', 'class'));
+        return view('auth.class', compact('classes', 'activeYear', 'class'));
     }
 
     /**
@@ -79,7 +82,7 @@ class ClassesController extends Controller
      */
     public function update(Request $request, Classes $class): JsonResponse|RedirectResponse
     {
-        $validated = $request->validate($this->validationRules($class->id));
+        $validated = $request->validate($this->validationRules());
 
         $class->update($validated);
 
@@ -122,10 +125,9 @@ class ClassesController extends Controller
      *
      * @return array<string, array<int, string>>
      */
-    private function validationRules(?int $classId = null): array
+    private function validationRules(): array
     {
         return [
-            'academic_year_id' => ['required', 'exists:academic_years,id'],
             'name' => ['required', 'string', 'max:255'],
         ];
     }

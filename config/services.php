@@ -45,4 +45,11 @@ return [
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
     ],
 
+    'doku' => [
+        'client_id' => env('DOKU_CLIENT_ID'),
+        'secret_key' => env('DOKU_SECRET_KEY'),
+        'is_production' => (bool) env('DOKU_IS_PRODUCTION', false),
+        'payment_due_date' => (int) env('DOKU_PAYMENT_DUE_DATE', 1440),
+    ],
+
 ];

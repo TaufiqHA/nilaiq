@@ -8,6 +8,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class ClassWaliKelasController extends Controller
 {
@@ -17,14 +18,10 @@ class ClassWaliKelasController extends Controller
     public function index(Request $request): View|JsonResponse
     {
         if ($request->wantsJson()) {
-            $query = ClassWaliKelas::with(['academicYear', 'user']);
+            $query = ClassWaliKelas::ownedBy(auth()->user())->with(['academicYear', 'user']);
 
             if ($request->has('academic_year_id')) {
                 $query->where('academic_year_id', $request->input('academic_year_id'));
-            }
-
-            if ($request->has('user_id')) {
-                $query->where('user_id', $request->input('user_id'));
             }
 
             return response()->json($query->get());
@@ -41,9 +38,7 @@ class ClassWaliKelasController extends Controller
                 ->where('user_id', $userId)
                 ->first();
 
-        $academicYears = AcademicYear::where('user_id', $userId)->get();
-
-        return view('auth.waliKelas.kelas', compact('classWaliKelas', 'academicYears'));
+        return view('auth.waliKelas.kelas', compact('classWaliKelas', 'activeAcademicYear'));
     }
 
     /**
@@ -52,6 +47,16 @@ class ClassWaliKelasController extends Controller
     public function store(Request $request): RedirectResponse|JsonResponse
     {
         $validated = $request->validate($this->validationRules());
+        $activeAcademicYear = AcademicYear::getActive();
+
+        if (! $activeAcademicYear) {
+            throw ValidationException::withMessages([
+                'academic_year_id' => 'Aktifkan tahun ajaran terlebih dahulu sebelum menyimpan informasi kelas.',
+            ]);
+        }
+
+        $validated['user_id'] = auth()->id();
+        $validated['academic_year_id'] = $activeAcademicYear->id;
 
         $classWaliKelas = ClassWaliKelas::updateOrCreate(
             [
@@ -85,6 +90,7 @@ class ClassWaliKelasController extends Controller
     public function update(Request $request, ClassWaliKelas $classWaliKelas): RedirectResponse|JsonResponse
     {
         $validated = $request->validate($this->validationRules());
+        $validated['user_id'] = auth()->id();
 
         $classWaliKelas->update($validated);
 
@@ -126,9 +132,7 @@ class ClassWaliKelasController extends Controller
     private function validationRules(): array
     {
         return [
-            'academic_year_id' => ['required', 'exists:academic_years,id'],
             'name' => ['required', 'string', 'max:255'],
-            'user_id' => ['required', 'exists:users,id'],
         ];
     }
 }

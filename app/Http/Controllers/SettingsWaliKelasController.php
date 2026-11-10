@@ -9,6 +9,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class SettingsWaliKelasController extends Controller
 {
@@ -17,16 +18,17 @@ class SettingsWaliKelasController extends Controller
      */
     public function index(Request $request): View|JsonResponse
     {
-        $userId = auth()->id();
         $activeAcademicYear = AcademicYear::getActive();
 
-        $settingsWaliKelas = $activeAcademicYear
-            ? SettingsWaliKelas::where('academicYear_id', $activeAcademicYear->id)->with('academicYear')->first()
-            : SettingsWaliKelas::with('academicYear')->first();
+        $settingsWaliKelas = SettingsWaliKelas::ownedBy(auth()->user())
+            ->when($activeAcademicYear, fn ($query) => $query->where('academicYear_id', $activeAcademicYear->id))
+            ->with('academicYear')
+            ->first();
 
-        $settings = $activeAcademicYear
-            ? SettingsWaliKelas::where('academicYear_id', $activeAcademicYear->id)->with('academicYear')->get()
-            : SettingsWaliKelas::with('academicYear')->get();
+        $settings = SettingsWaliKelas::ownedBy(auth()->user())
+            ->when($activeAcademicYear, fn ($query) => $query->where('academicYear_id', $activeAcademicYear->id))
+            ->with('academicYear')
+            ->get();
 
         if ($request->wantsJson()) {
             return response()->json($settings);
@@ -41,13 +43,24 @@ class SettingsWaliKelasController extends Controller
     public function store(Request $request): RedirectResponse|JsonResponse|View
     {
         $validated = $request->validate($this->validationRules());
+        $activeAcademicYear = AcademicYear::getActive();
+
+        if (! $activeAcademicYear) {
+            throw ValidationException::withMessages([
+                'academicYear_id' => 'Aktifkan tahun ajaran terlebih dahulu sebelum menyimpan data master.',
+            ]);
+        }
+
+        $validated['academicYear_id'] = $activeAcademicYear->id;
 
         if ($request->hasFile('school_logo_file')) {
             $path = $request->file('school_logo_file')->store('logos', 'public');
             $validated['school_logo'] = $path;
         }
 
-        $existing = SettingsWaliKelas::where('academicYear_id', $validated['academicYear_id'])->first();
+        $existing = SettingsWaliKelas::ownedBy(auth()->user())
+            ->where('academicYear_id', $validated['academicYear_id'])
+            ->first();
         if ($existing) {
             $existing->update($validated);
             $settingsWaliKelas = $existing;
@@ -130,22 +143,20 @@ class SettingsWaliKelasController extends Controller
      */
     private function renderMasterDataView(?SettingsWaliKelas $settingsWaliKelas = null): View
     {
-        $userId = auth()->id();
         $activeAcademicYear = AcademicYear::getActive();
 
-        $settingsWaliKelas = $settingsWaliKelas ?? ($activeAcademicYear
-            ? SettingsWaliKelas::where('academicYear_id', $activeAcademicYear->id)->with('academicYear')->first()
-            : SettingsWaliKelas::with('academicYear')->first());
+        $settingsWaliKelas = $settingsWaliKelas ?? SettingsWaliKelas::ownedBy(auth()->user())
+            ->when($activeAcademicYear, fn ($query) => $query->where('academicYear_id', $activeAcademicYear->id))
+            ->with('academicYear')
+            ->first();
 
         $mapelSettings = $settingsWaliKelas
             ? MapelSettings::where('settingsWaliKelas_id', $settingsWaliKelas->id)->get()
-            : MapelSettings::all();
+            : collect();
 
-        $academicYears = auth()->check()
-            ? AcademicYear::where('user_id', auth()->id())->get()
-            : AcademicYear::all();
+        $academicYears = AcademicYear::ownedBy(auth()->user())->get();
 
-        return view('auth.waliKelas.masterData', compact('settingsWaliKelas', 'mapelSettings', 'academicYears'));
+        return view('auth.waliKelas.masterData', compact('settingsWaliKelas', 'mapelSettings', 'academicYears', 'activeAcademicYear'));
     }
 
     /**
@@ -167,7 +178,6 @@ class SettingsWaliKelasController extends Controller
             'teacher_nip' => ['nullable', 'string', 'max:255'],
             'teacher_email' => ['nullable', 'email', 'max:255'],
             'teacher_phone' => ['nullable', 'string', 'max:255'],
-            'academicYear_id' => ['required', 'exists:academic_years,id'],
             'tanggal_penerimaan_rapor' => ['required', 'date'],
         ];
     }
