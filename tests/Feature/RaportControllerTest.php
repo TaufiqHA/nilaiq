@@ -153,4 +153,31 @@ class RaportControllerTest extends TestCase
         $responseGanjil->assertDontSee('Telah menyelesaikan seluruh rangkaian pembelajaran');
         $responseGanjil->assertDontSee('dinyatakan LULUS');
     }
+
+    public function test_raport_cetak_principal_signature_visibility_based_on_semester(): void
+    {
+        $userGenap = User::factory()->create(['role' => 'wali_kelas']);
+
+        // Semester GENAP harus menampilkan tanda tangan kepala sekolah.
+        $dataGenap = $this->setupDataForUser($userGenap);
+        $dataGenap['academicYear']->update(['semester' => 'GENAP']);
+
+        $responseGenap = $this->actingAs($userGenap)->get(route('wali-kelas.raport.cetak', $dataGenap['student']));
+        $responseGenap->assertStatus(200);
+        $responseGenap->assertSee('Mengetahui,');
+        $responseGenap->assertSee('Kepala Sekolah');
+        $responseGenap->assertSee(strtoupper($dataGenap['settingsWaliKelas']->principal_name));
+
+        $userGanjil = User::factory()->create(['role' => 'wali_kelas']);
+
+        // Semester GANJIL tidak menampilkan tanda tangan kepala sekolah.
+        $dataGanjil = $this->setupDataForUser($userGanjil);
+        $dataGanjil['academicYear']->update(['semester' => 'GANJIL']);
+
+        $responseGanjil = $this->actingAs($userGanjil)->get(route('wali-kelas.raport.cetak', $dataGanjil['student']));
+        $responseGanjil->assertStatus(200);
+        $responseGanjil->assertDontSee('Mengetahui,');
+        $responseGanjil->assertDontSee('Kepala Sekolah');
+        $responseGanjil->assertDontSee(strtoupper($dataGanjil['settingsWaliKelas']->principal_name));
+    }
 }

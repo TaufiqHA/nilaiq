@@ -539,21 +539,23 @@
                             NIP. {{ $settingsWaliKelas?->teacher_nip ?? '19721225 200605 1 001' }}
                         </td>
                     </tr>
-                    <tr>
-                        <td colspan="2" style="text-align: center; padding-top: 20px;">
-                            Mengetahui,<br>
-                            Kepala Sekolah
-                        </td>
-                    </tr>
-                    <tr>
-                        <td colspan="2" style="height: 60px;"></td>
-                    </tr>
-                    <tr>
-                        <td colspan="2" style="text-align: center;">
-                            <span class="font-bold">{{ strtoupper($settingsWaliKelas?->principal_name ?? 'SULKIFLI, S. Pd., M. Pd.') }}</span><br>
-                            NIP. {{ $settingsWaliKelas?->principal_nip ?? '19781219 201001 1 016' }}
-                        </td>
-                    </tr>
+                    @if(strtoupper($academicYear?->semester ?? 'GENAP') === 'GENAP')
+                        <tr>
+                            <td colspan="2" style="text-align: center; padding-top: 20px;">
+                                Mengetahui,<br>
+                                Kepala Sekolah
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="height: 60px;"></td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="text-align: center;">
+                                <span class="font-bold">{{ strtoupper($settingsWaliKelas?->principal_name ?? 'SULKIFLI, S. Pd., M. Pd.') }}</span><br>
+                                NIP. {{ $settingsWaliKelas?->principal_nip ?? '19781219 201001 1 016' }}
+                            </td>
+                        </tr>
+                    @endif
                 </table>
             </div>
         </div>
